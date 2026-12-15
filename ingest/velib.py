@@ -8,9 +8,11 @@ import requests
 from ingest import db
 from ingest.http import PermanentError, get_with_retry
 from ingest.store import store
+from ingest.quality import verifier_station
 
 SOURCE = "velib"
 TABLE = "velib_raw"
+REJETS_TABLE = "velib_rejets"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ingest.velib")
@@ -36,13 +38,15 @@ def main() -> int:
         stations = fetch(requests.Session(), url)
         conn = db.connect()
         try:
-            inserees, doublons, _ = store(conn, TABLE, SOURCE, url, stations, run_id, "station_id")
+                        inserees, doublons, rejetees = store(
+                conn, TABLE, SOURCE, url, stations, run_id, "station_id",
+                verifier=verifier_station, rejets_table=REJETS_TABLE)
         finally:
             conn.close()
     except Exception:
         log.exception("run %s : échec, rien n'a été écrit", run_id)
         return 1
-    print(f"run {run_id} : {inserees} insérées, {doublons} doublons")
+    print(f"run {run_id} : {inserees} insérées, {doublons} doublons, {rejetees} rejetées")
     return 0
 
 
