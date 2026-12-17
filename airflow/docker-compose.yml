@@ -18,6 +18,9 @@ x-airflow-common:
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
+    # Meme secret pour tous les conteneurs, sinon l'Execution API rejette les taches (dev local uniquement)
+    AIRFLOW__API_AUTH__JWT_SECRET: 'tp4-dev-secret-local-uniquement'
+    AIRFLOW__API_AUTH__JWT_ISSUER: 'airflow'
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
     _PIP_ADDITIONAL_REQUIREMENTS: 'oracledb requests python-dotenv'
     # Depuis le conteneur, ta machine s'appelle host.docker.internal
