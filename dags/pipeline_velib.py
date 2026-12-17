@@ -148,7 +148,8 @@ def pipeline_velib():
 
     @task
     def construire_mart(data_interval_start=None,
-                        data_interval_end=None) -> dict:
+                        data_interval_end=None,
+                        logical_date=None, dag_run=None) -> dict:
         from transform import velib as transform_velib
 
         debut, fin = _intervalle(data_interval_start, data_interval_end,
