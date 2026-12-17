@@ -112,8 +112,18 @@ sensor en `reschedule` (ne bloque pas un worker en attendant Oracle).
 
 ### Démonstrations (à compléter sur la machine, captures + logs)
 
-1. Run manuel tout vert, puis Clear sur `charger_staging` : 0 insérée,
-   branche `rien_a_charger`. [capture Graph + logs rapport]
+1. **Run manuel tout vert** (17/12/2026, run
+   `manual__2026-12-17T22:02:39+00:00`, 15 s) : toutes les tâches en
+   succès, `rien_a_charger` en *skipped*. Logs du rapport :
+
+   ```
+   rapport run, intervalle [2026-12-17 22:01:12+00:00, 2026-12-17 22:01:12+00:00[ :
+   {'compteurs': {'doublons': 23, 'inserees': 1502, 'rejetees': 0},
+    'lignes_integration_total': 12148, 'jours_mart_total': 6}
+   ```
+
+   Puis Clear sur `charger_staging` : 0 insérée, branche
+   `rien_a_charger`. [capture Graph à joindre]
 2. Panne : `simulate_failure=true` → retries avec backoff visibles
    (`up_for_retry`), échec propre, ligne dans `alertes.log`, aval en
    `upstream_failed` ; retour à `false`, Clear, reprise sur le même
