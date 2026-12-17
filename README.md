@@ -1,35 +1,60 @@
-# TP1 – Ingestion Vélib' (dépôt Python)
+## TP 3 : du staging au mart
 
-**Nom :** Abdramane Diallo
+**Source** : API Vélib' Métropole (`station_status.json`), une ligne par station.
 
-Le squelette SQL est dans le dépôt `m1-sql` : https://github.com/AbdramaneDiallo777/m1-sql
+**Clé métier** (table `integration.velib_station_etat`) : `station_id` + `last_reported_at`.
+Une ligne = l'état d'une station à un instant donné. Si le même relevé arrive plusieurs
+fois dans le staging, on garde la dernière version arrivée.
 
-## Lancer le script
+**Question posée** : combien de vélos disponibles en moyenne par jour, sur les stations en
+service (`is_renting = 1`) ? Réponse dans `mart.velib_dispo_jour`, avec la colonne `nb_lignes`
+(nombre de relevés utilisés pour le calcul).
 
-    python ingest_velib.py
+### Tâche 1 : vérifier
+Quatre règles (`ingest/quality.py`) : `station_id` présent ; `num_bikes_available` et
+`num_docks_available` entiers ≥ 0 ; `is_renting` vaut 0 ou 1. Une station qui ne passe pas va
+dans `staging.velib_rejets` avec la raison, sans rien jeter.
+Démonstration : `python demo_rejets.py` envoie 4 fausses stations, une par règle. Résultat
+`(0, 0, 4)` à chaque lancement, et 4 lignes seulement dans `velib_rejets` (une relance ne
+rejette pas deux fois la même station).
 
-Les identifiants de connexion sont lus dans un fichier `.env` (non commité).
+### Tâche 2 : ranger
+Table `integration.velib_station_etat` avec colonnes typées et contrainte
+`UNIQUE (station_id, last_reported_at)`. Droit donné par `staging` :
+`GRANT SELECT ON velib_raw TO integration`. Transformation : `sql/010_transform_integration.sql`
+(MERGE, dernière version de chaque clé). 1er lancement : 7649 lignes fusionnées ;
+2e lancement : 0.
 
-## Trois lancements
+### Tâche 3 : répondre
+Table `mart.velib_dispo_jour`. Droit donné par `integration` :
+`GRANT SELECT ON velib_station_etat TO mart`. Transformation : `sql/030_transform_mart.sql`
+(DELETE des jours qui ne sont plus dans le résultat, puis MERGE). 2e lancement : 0 supprimée,
+0 fusionnée. Les stations rejetées à la tâche 1 n'apparaissent pas :
+`SELECT count(*) FROM integration.velib_station_etat WHERE station_id IN (900000002, 900000003, 900000004)` = 0.
 
-    run eafd948d8768477183e86c161098cb9c : 1525 insérées, 0 doublons
-    run ff0270a9e600485d8d64bbae8e8a10c0 : 262 insérées, 1263 doublons
-    run a6c677ac14684907930f45081e5f8ab7 : 0 insérées, 1525 doublons
+Contrôle du total : `sum(nb_lignes)` = 7617 = `count(*)` des relevés d'`integration` avec
+`is_renting = 1`.
 
-Le 2e lancement a des lignes nouvelles car 262 stations ont changé (vélos ou bornes) entre les deux appels : leur hash est différent. Le staging accumule les versions.
+Résultat :
 
-Requête de contrôle :
+| jour | velos_moyens | bornes_moyennes | nb_lignes |
+|---|---|---|---|
+| 04/12/26 | 0 | 21 | 1 |
+| 05/12/26 | 13,08 | 18,36 | 3111 |
+| 14/12/26 | 12,88 | 18,51 | 3003 |
+| 15/12/26 | 12,78 | 18,67 | 1502 |
 
-    SELECT run_id, count(*) AS lignes, min(ingested_at) AS debut
-    FROM velib_raw GROUP BY run_id ORDER BY debut;
+Le 4 décembre n'a qu'une ligne : une station en service dont le dernier relevé date de ce
+jour-là. Les jours sont ceux du `last_reported` des stations (UTC), pas ceux des lancements.
 
-Résultat : 1525 lignes pour le 1er run, 262 pour le 2e. Le 3e run n'apparaît pas : il n'a rien inséré.
-
-Total en base après ces trois lancements : 1787 lignes.
-
-## Partie 3.2 : la panne
-
-- **Le script a-t-il planté ?** Oui : `requests.exceptions.ConnectionError` (nom d'hôte introuvable) dans `fetch()`, avant l'ouverture de la connexion Oracle.
-- **Qu'y a-t-il en base pour ce run_id ?** Rien : le `count(*)` est resté à 1787, car le plantage a eu lieu avant toute insertion.
-- **Demain matin ?** Je teste l'URL dans le navigateur pour savoir si la panne vient du réseau ou de l'API, puis je relance. Rien n'ayant été écrit, relancer est sans risque : les doublons sont rejetés.
-- **Après remise de l'URL :** run e67b4c2067ec4cd9b11b5ce03331c41b : 1505 insérées, 20 doublons, soit 3292 lignes au total.
+### Tout relancer dans l'ordre
+1. `docker start oracle-free`
+2. Scripts SQL du dépôt `m1-sql`, dans SQL Developer, avec la bonne connexion :
+   - `000_create_schemas.sql` : admin
+   - `001_init_staging.sql`, `002_rejets.sql`, `004_grants_integration.sql` : staging
+   - `003_integration.sql`, `021_grants_mart.sql` : integration
+   - `020_mart.sql` : mart
+3. Ingestion : `python -m ingest.velib`
+4. Transformations : `010_transform_integration.sql` sur integration, puis
+   `030_transform_mart.sql` sur mart
+5. Tests : `python -m pytest tests -v`
