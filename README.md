@@ -122,8 +122,10 @@ sensor en `reschedule` (ne bloque pas un worker en attendant Oracle).
     'lignes_integration_total': 12148, 'jours_mart_total': 6}
    ```
 
-   Puis Clear sur `charger_staging` : 0 insérée, branche
-   `rien_a_charger`. [capture Graph à joindre]
+   Puis Clear sur `charger_staging` (aval inclus) : le chargement
+   repart sur le même fichier, 0 insérée, la branche part vers
+   `rien_a_charger` (succès), `transformer_integration` et
+   `construire_mart` en *skipped*, rapport en succès. [capture à joindre]
 2. Panne : `simulate_failure=true` → retries avec backoff visibles
    (`up_for_retry`), échec propre, ligne dans `alertes.log`, aval en
    `upstream_failed` ; retour à `false`, Clear, reprise sur le même
