@@ -97,7 +97,7 @@ def pipeline_velib():
         from ingest import velib
 
         velib.verifier_panne_simulee(
-            Variable.get("simulate_failure", default_var="false"))
+            Variable.get("simulate_failure", default="false"))
         chemin = os.path.join(
             _dossier_data(),
             f"velib_{data_interval_start:%Y-%m-%d}.json")
