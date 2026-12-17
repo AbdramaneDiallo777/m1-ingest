@@ -58,3 +58,74 @@ jour-là. Les jours sont ceux du `last_reported` des stations (UTC), pas ceux de
 4. Transformations : `010_transform_integration.sql` sur integration, puis
    `030_transform_mart.sql` sur mart
 5. Tests : `python -m pytest tests -v`
+## TP 4 : orchestrer le pipeline avec Airflow
+
+DAG `pipeline_velib` (`dags/pipeline_velib.py`), `@daily`, `catchup=False`,
+`max_active_runs=1` : sensor Oracle (mode reschedule) → `extraire` →
+`valider` → `charger_staging` → branche « y a-t-il des données ? » →
+`transformer_integration` → `construire_mart`, ou `rien_a_charger` →
+`rapport`. Aucune logique métier dans le DAG : les tâches appellent
+`ingest/velib.py` et `transform/velib.py` avec l'intervalle logique
+(`data_interval_start/end`), jamais l'heure courante. XCom ne transporte
+que le chemin du fichier extrait et les compteurs.
+
+**Source non rejouable** : l'API Vélib' ne prend pas de paramètre de date,
+elle renvoie l'état actuel des stations. L'intervalle sert donc à la trace
+(logs, nom de fichier, run_id) ; un backfill ne peut pas recréer l'état
+d'un jour passé, il retraite ce qui est en staging. Les transformations
+sont idempotentes (MERGE sur clé métier) : relancer un run ou un backfill
+n'ajoute aucune ligne, c'est ce que montrent les démos ci-dessous.
+
+**Configuration** : Variable Airflow `velib_config` (JSON, clé `url`),
+Variable `simulate_failure` (`true`/`false`, démo de panne). Identifiants
+Oracle dans l'environnement du compose : `DB_USER/DB_PASSWORD/DB_DSN`
+(staging), `INTEGRATION_DB_USER/INTEGRATION_DB_PASSWORD`,
+`MART_DB_USER/MART_DB_PASSWORD`. Jamais dans le code ni dans Git.
+
+**Fiabilité, choix justifiés** : `retries=3` (une panne réseau ou Oracle
+passagère se résorbe en quelques minutes ; 10 retries retarderaient
+l'alerte sans rien réparer), `retry_delay=30 s` avec backoff exponentiel
+plafonné à 10 min (ne pas marteler une API ou une base déjà en peine),
+`execution_timeout=15 min` par tâche (l'extraction prend quelques
+secondes, 15 min signale un vrai blocage), `dagrun_timeout=1 h`,
+sensor en `reschedule` (ne bloque pas un worker en attendant Oracle).
+`on_failure_callback` écrit une ligne par échec dans `data/alertes.log`
+(horodatage, DAG, tâche, run, essai, exception).
+
+### Démonstrations (à compléter sur la machine, captures + logs)
+
+1. Run manuel tout vert, puis Clear sur `charger_staging` : 0 insérée,
+   branche `rien_a_charger`. [capture Graph + logs rapport]
+2. Panne : `simulate_failure=true` → retries avec backoff visibles
+   (`up_for_retry`), échec propre, ligne dans `alertes.log`, aval en
+   `upstream_failed` ; retour à `false`, Clear, reprise sur le même
+   intervalle logique. [logs + alertes.log]
+3. Backfill 7 jours, counts integration/mart avant / après / après
+   relance : la relance n'ajoute rien. [requêtes et résultats]
+
+Question PostgreSQL du sujet : le backfill du 5 décembre relit
+`updated_at` entre le 5 et le 6. Une commande créée le 5 et modifiée le 8
+apparaît dans le run du 5 (création) et dans celui du 8 (modification) ;
+en integration, le MERGE sur la clé métier ne garde qu'une ligne, la
+version la plus récente. C'est pour ça que la clé du MERGE doit être
+complète : sinon chaque run ajoute sa copie.
+
+### Runbook : le DAG a échoué cette nuit, que faire ?
+
+1. Ouvrir le run dans l'interface, vue Graph : quelle tâche est rouge ?
+   Lire ses logs (dernière tentative) et `data/alertes.log`.
+2. `oracle_disponible` en échec : Oracle est arrêté ou injoignable.
+   `docker start oracle-free`, vérifier `DB_DSN` (`host.docker.internal`
+   depuis le conteneur), puis Clear sur le sensor.
+3. `extraire` en échec : API Vélib' injoignable ou `simulate_failure`
+   restée à `true` (Admin → Variables). Corriger, puis Clear sur
+   `extraire` : l'aval repart avec le même intervalle logique.
+4. `charger_staging` / transformations en échec : lire l'erreur Oracle
+   (ORA-xxxxx). Ne pas relancer en boucle si c'est une contrainte ou un
+   droit manquant : corriger la cause d'abord, sinon Clear ne fera que
+   rééchouer. Les doublons, eux, ne sont pas une erreur : 0 insérée
+   veut dire que le run avait déjà chargé.
+5. Quand ne pas relancer : si les compteurs du rapport sont cohérents
+   et que seule une tâche aval a échoué après le chargement, Clear
+   uniquement cette tâche, pas tout le DAG, pour ne pas réextraire un
+   état plus récent que l'intervalle du run.
