@@ -82,6 +82,24 @@ Oracle dans l'environnement du compose : `DB_USER/DB_PASSWORD/DB_DSN`
 (staging), `INTEGRATION_DB_USER/INTEGRATION_DB_PASSWORD`,
 `MART_DB_USER/MART_DB_PASSWORD`. Jamais dans le code ni dans Git.
 
+**Lancer Airflow** (compose dans `airflow/`, adapté du compose officiel
+Apache Airflow, LocalExecutor) :
+
+```bash
+cd airflow
+cp .env.example .env
+docker compose up airflow-init   # base, utilisateur airflow/airflow, Variables, Connection
+docker compose up -d
+docker compose ps                # 4 conteneurs healthy
+```
+
+Interface : http://localhost:8080 (`airflow` / `airflow`). Le compose
+monte `../dags` dans `/opt/airflow/dags/m1` et le dépôt dans
+`/opt/m1-ingestion` (`PYTHONPATH`), lit les identifiants Oracle depuis
+`../.env` avec `DB_DSN=host.docker.internal:1521/FREEPDB1`, et crée à
+l'init les Variables `simulate_failure` / `velib_config` et la
+Connection `oracle_staging`.
+
 **Fiabilité, choix justifiés** : `retries=3` (une panne réseau ou Oracle
 passagère se résorbe en quelques minutes ; 10 retries retarderaient
 l'alerte sans rien réparer), `retry_delay=30 s` avec backoff exponentiel

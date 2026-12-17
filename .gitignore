@@ -2,3 +2,8 @@
 __pycache__/
 .pytest_cache/
 data/
+airflow/.env
+airflow/logs/*
+!airflow/logs/.gitkeep
+airflow/data/*
+!airflow/data/.gitkeep
