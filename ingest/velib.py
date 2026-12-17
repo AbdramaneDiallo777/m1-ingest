@@ -30,23 +30,30 @@ def fetch(session: requests.Session, url: str) -> list[dict]:
     return stations
 
 
-def main() -> int:
-    run_id = uuid.uuid4().hex
-    log.info("run %s démarré", run_id)
+def ingerer(debut=None, fin=None, run_id=None) -> dict:
+    """Ingère l'état actuel des stations.
+    L'API n'a pas de paramètre de date : debut et fin servent seulement à la trace."""
+    run_id = run_id or uuid.uuid4().hex
+    log.info("run %s, intervalle [%s, %s[", run_id, debut, fin)
+    url = db.require_env("VELIB_URL")["VELIB_URL"]
+    stations = fetch(requests.Session(), url)
+    conn = db.connect()
     try:
-        url = db.require_env("VELIB_URL")["VELIB_URL"]
-        stations = fetch(requests.Session(), url)
-        conn = db.connect()
-        try:
-                        inserees, doublons, rejetees = store(
-                conn, TABLE, SOURCE, url, stations, run_id, "station_id",
-                verifier=verifier_station, rejets_table=REJETS_TABLE)
-        finally:
-            conn.close()
+        inserees, doublons, rejetees = store(
+            conn, TABLE, SOURCE, url, stations, run_id, "station_id",
+            verifier=verifier_station, rejets_table=REJETS_TABLE)
+    finally:
+        conn.close()
+    return {"inserees": inserees, "doublons": doublons, "rejetees": rejetees}
+
+
+def main() -> int:
+    try:
+        r = ingerer()
     except Exception:
-        log.exception("run %s : échec, rien n'a été écrit", run_id)
+        log.exception("échec de l'ingestion")
         return 1
-    print(f"run {run_id} : {inserees} insérées, {doublons} doublons, {rejetees} rejetées")
+    print(f"{r['inserees']} insérées, {r['doublons']} doublons, {r['rejetees']} rejetées")
     return 0
 
 
