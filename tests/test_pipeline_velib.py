@@ -24,7 +24,7 @@ def test_extraire_ecrit_le_fichier(tmp_path, monkeypatch):
     chemin = str(tmp_path / "velib_2026-12-05.json")
     resultat = velib.extraire(DEBUT, FIN, chemin, url="http://test")
     assert resultat == {"chemin": chemin, "lues": 2}
-    assert json.load(open(chemin)) == STATIONS
+    assert json.load(open(chemin, encoding="utf-8")) == STATIONS
 
 
 def test_valider_compte_sans_inserer(tmp_path):
@@ -82,4 +82,4 @@ def test_alerte_ecrit_une_ligne(tmp_path):
         {"task_instance": ti, "run_id": "manual__1",
          "exception": RuntimeError("Panne simulée")}, chemin=chemin)
     assert "pipeline_velib" in ligne and "extraire" in ligne
-    assert open(chemin).read() == ligne
+    assert open(chemin, encoding="utf-8").read() == ligne
