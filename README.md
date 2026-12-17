@@ -140,8 +140,12 @@ sensor en `reschedule` (ne bloque pas un worker en attendant Oracle).
    Retour à `false`, Clear sur `extraire` (aval inclus) : reprise sur
    le même intervalle logique, run terminé en succès à 22:51:56 UTC,
    branche `rien_a_charger` (données du jour déjà chargées).
-3. Backfill 7 jours, counts integration/mart avant / après / après
-   relance : la relance n'ajoute rien. [requêtes et résultats]
+3. **Backfill 7 jours** (17/12/2026, 2026-12-10 → 2026-12-16) :
+   `airflow backfill create --dag-id pipeline_velib --from-date
+   2026-12-10 --to-date 2026-12-16`. Compteurs integration / mart :
+   avant **13783 / 6**, après **13907 / 6** (mesures Vélib fraîches
+   du moment, la source n'étant pas rejouable), après relance du même
+   backfill **13907 / 6, inchangés** : zéro doublon.
 
 Question PostgreSQL du sujet : le backfill du 5 décembre relit
 `updated_at` entre le 5 et le 6. Une commande créée le 5 et modifiée le 8
