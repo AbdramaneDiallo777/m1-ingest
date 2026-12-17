@@ -126,10 +126,20 @@ sensor en `reschedule` (ne bloque pas un worker en attendant Oracle).
    repart sur le même fichier, 0 insérée, la branche part vers
    `rien_a_charger` (succès), `transformer_integration` et
    `construire_mart` en *skipped*, rapport en succès. [capture à joindre]
-2. Panne : `simulate_failure=true` → retries avec backoff visibles
-   (`up_for_retry`), échec propre, ligne dans `alertes.log`, aval en
-   `upstream_failed` ; retour à `false`, Clear, reprise sur le même
-   intervalle logique. [logs + alertes.log]
+2. **Panne** (17/12/2026, intervalle logique 2026-12-15) :
+   `simulate_failure=true`, run déclenché à 22:41 UTC. `extraire`
+   échoue, 3 retries avec backoff (30 s, 60 s, 120 s), échec propre
+   à 22:45:55 UTC, aval en `upstream_failed`, ligne d'alerte :
+
+   ```
+   2026-12-17T22:45:55+00:00 dag=pipeline_velib tache=extraire
+   run=manual__2026-12-17T22:41:13+00:00 essai=4
+   exception=RuntimeError('Panne simulée (Variable simulate_failure = true)')
+   ```
+
+   Retour à `false`, Clear sur `extraire` (aval inclus) : reprise sur
+   le même intervalle logique, run terminé en succès à 22:51:56 UTC,
+   branche `rien_a_charger` (données du jour déjà chargées).
 3. Backfill 7 jours, counts integration/mart avant / après / après
    relance : la relance n'ajoute rien. [requêtes et résultats]
 
