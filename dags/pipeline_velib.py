@@ -73,6 +73,17 @@ def _config() -> dict:
         return {}
 
 
+def _intervalle(data_interval_start, data_interval_end, logical_date=None, dag_run=None):
+    """Intervalle logique du run ; repli sur la date logique si le
+    déclenchement manuel n'en fournit pas (airflow dags trigger)."""
+    from datetime import timedelta as _td
+
+    debut = (data_interval_start or logical_date
+             or getattr(dag_run, "run_after", None))
+    fin = data_interval_end or (debut + _td(days=1) if debut else None)
+    return debut, fin
+
+
 @dag(
     dag_id="pipeline_velib",
     schedule="@daily",
@@ -93,15 +104,16 @@ def pipeline_velib():
     )
 
     @task
-    def extraire(data_interval_start=None, data_interval_end=None) -> dict:
+    def extraire(data_interval_start=None, data_interval_end=None, logical_date=None, dag_run=None) -> dict:
         from ingest import velib
 
         velib.verifier_panne_simulee(
             Variable.get("simulate_failure", default="false"))
+        debut, fin = _intervalle(data_interval_start, data_interval_end,
+                                 logical_date, dag_run)
         chemin = os.path.join(
-            _dossier_data(),
-            f"velib_{data_interval_start:%Y-%m-%d}.json")
-        return velib.extraire(data_interval_start, data_interval_end,
+            _dossier_data(), f"velib_{debut:%Y-%m-%d}.json")
+        return velib.extraire(debut, fin,
                               chemin, url=_config().get("url"))
 
     @task
@@ -111,10 +123,11 @@ def pipeline_velib():
         return velib.valider(extraction["chemin"])
 
     @task
-    def charger_staging(extraction: dict, data_interval_start=None) -> dict:
+    def charger_staging(extraction: dict, data_interval_start=None, logical_date=None, dag_run=None) -> dict:
         from ingest import velib
 
-        run_id = f"airflow-{data_interval_start:%Y%m%d}"
+        debut, _ = _intervalle(data_interval_start, None, logical_date, dag_run)
+        run_id = f"airflow-{debut:%Y%m%d}"
         return velib.charger(extraction["chemin"], run_id,
                              url=_config().get("url"))
 
@@ -125,19 +138,22 @@ def pipeline_velib():
 
     @task
     def transformer_integration(data_interval_start=None,
-                                data_interval_end=None) -> dict:
+                                data_interval_end=None,
+                                logical_date=None, dag_run=None) -> dict:
         from transform import velib as transform_velib
 
-        return transform_velib.transformer_integration(
-            data_interval_start, data_interval_end)
+        debut, fin = _intervalle(data_interval_start, data_interval_end,
+                                 logical_date, dag_run)
+        return transform_velib.transformer_integration(debut, fin)
 
     @task
     def construire_mart(data_interval_start=None,
                         data_interval_end=None) -> dict:
         from transform import velib as transform_velib
 
-        return transform_velib.construire_mart(
-            data_interval_start, data_interval_end)
+        debut, fin = _intervalle(data_interval_start, data_interval_end,
+                                 logical_date, dag_run)
+        return transform_velib.construire_mart(debut, fin)
 
     @task
     def rien_a_charger() -> dict:
@@ -145,11 +161,12 @@ def pipeline_velib():
 
     @task(trigger_rule="none_failed_min_one_success")
     def rapport(chargement: dict, data_interval_start=None,
-                data_interval_end=None) -> dict:
+                data_interval_end=None, logical_date=None, dag_run=None) -> dict:
         from transform import velib as transform_velib
 
-        return transform_velib.rapport(
-            data_interval_start, data_interval_end, compteurs=chargement)
+        debut, fin = _intervalle(data_interval_start, data_interval_end,
+                                 logical_date, dag_run)
+        return transform_velib.rapport(debut, fin, compteurs=chargement)
 
     extraction = extraire()
     validation = valider(extraction)
